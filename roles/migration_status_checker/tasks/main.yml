@@ -1,0 +1,16 @@
+---
+- name: "create group"
+  group:
+    name: "{{migration_checker_group}}"
+    state: "present"
+
+- name: Copy service files
+  template:
+    src: "{{item}}.j2"
+    dest: "/etc/systemd/system/{{item}}"
+  with_items:
+    - "migration-checker.service"
+    - "migration-checker.timer"
+  notify:
+    - "enable migration checker job"
+    - "restart migration checker job"
