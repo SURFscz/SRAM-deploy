@@ -5,6 +5,7 @@
     enabled: true
     state: "started"
     daemon_reload: true
+  when: not ansible_check_mode
 
 - name: restart migration checker job
   systemd:
@@ -12,3 +13,4 @@
     enabled: true
     state: "restarted"
     daemon_reload: true
+  when: not ansible_check_mode

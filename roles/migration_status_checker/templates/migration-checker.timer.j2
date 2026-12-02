@@ -1,9 +1,8 @@
 [Unit]
-Description=Run heartbeat.service every minute
+Description=Run heartbeat.service every day
 
 [Timer]
-OnCalendar=minutely
-AccuracySec=1s
+OnCalendar=daily
 Persistent=true
 
 [Install]

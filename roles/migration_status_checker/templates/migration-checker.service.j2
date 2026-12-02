@@ -3,4 +3,4 @@ Description=Heartbeat test: append a timestamp to a log file
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'echo "$(date --iso-8601=seconds) heartbeat ok" >> /tmp/heartbeat.log'
+ExecStart=/usr/bin/python3 /home/{{migration_checker_user}}/migration-checker.py

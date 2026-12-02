@@ -4,6 +4,22 @@
     name: "{{migration_checker_group}}"
     state: "present"
 
+- name: create user
+  user:
+    name: "{{ migration_checker_user }}"
+    group: "{{ migration_checker_group }}"
+    system: true
+    create_home: true
+    state: present
+
+- name: Copy migration checker script
+  ansible.builtin.copy:
+    src: migration-checker.py
+    dest: "/home/{{migration_checker_user}}/migration-checker.py"
+    owner: "{{migration_checker_user}}"
+    group: "{{migration_checker_group}}"
+    mode: "0755"
+
 - name: Copy service files
   template:
     src: "{{item}}.j2"
