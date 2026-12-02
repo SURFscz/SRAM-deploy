@@ -1,0 +1,10 @@
+[Unit]
+Description=Run heartbeat.service every minute
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=multi-user.target
