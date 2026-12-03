@@ -3,8 +3,8 @@ import subprocess
 import time
 from pathlib import Path
 
-EDUTEAMS_LOGIN = "proxy_authz"
-ENGINEBLOCK_LOGIN = "authz_eb"
+EDUTEAMS_LOGIN = "DEBUG:user_api:user: eduteams, proxy_authz called with"
+ENGINEBLOCK_LOGIN = "DEBUG:user_login_eb:authz_eb called with"
 
 start = time.monotonic()
 
