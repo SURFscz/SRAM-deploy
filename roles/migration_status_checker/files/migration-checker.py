@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 import subprocess
+import time
+from pathlib import Path
 
 EDUTEAMS_LOGIN = "proxy_authz"
 ENGINEBLOCK_LOGIN = "authz_eb"
+
+start = time.monotonic()
 
 proc = subprocess.Popen(
     [
@@ -29,3 +33,12 @@ proc.wait()
 
 print(f"{count_eduteams} lines contain {EDUTEAMS_LOGIN!r}")
 print(f"{count_eb} lines contain {ENGINEBLOCK_LOGIN!r}")
+
+elapsed = time.monotonic() - start
+
+OUTPUT_FILE = Path(__file__).resolve().parent / "login_counts.txt"
+OUTPUT_FILE.write_text(
+    f"{count_eduteams} lines contain {EDUTEAMS_LOGIN!r}\n"
+    f"{count_eb} lines contain {ENGINEBLOCK_LOGIN!r}\n"
+    f"Processing took {elapsed:.2f} seconds\n"
+)

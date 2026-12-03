@@ -1,6 +1,6 @@
 [Unit]
-Description=Heartbeat test: append a timestamp to a log file
+Description=Count eduTEAMS and EB logins
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 /home/{{migration_checker_user}}/migration-checker.py
+ExecStart=/usr/bin/python3 /opt/migration_checker/migration-checker.py

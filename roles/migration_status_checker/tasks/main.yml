@@ -1,23 +1,16 @@
 ---
-- name: "create group"
-  group:
-    name: "{{migration_checker_group}}"
-    state: "present"
-
-- name: create user
-  user:
-    name: "{{ migration_checker_user }}"
-    group: "{{ migration_checker_group }}"
-    system: true
-    create_home: true
-    state: present
+- name: Create migration checker directory
+  ansible.builtin.file:
+    path: /opt/migration_checker
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
 
 - name: Copy migration checker script
   ansible.builtin.copy:
     src: migration-checker.py
-    dest: "/home/{{migration_checker_user}}/migration-checker.py"
-    owner: "{{migration_checker_user}}"
-    group: "{{migration_checker_group}}"
+    dest: "/opt/migration_checker/migration-checker.py"
     mode: "0755"
 
 - name: Copy service files
