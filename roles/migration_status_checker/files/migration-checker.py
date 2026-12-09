@@ -1,44 +1,232 @@
 #!/usr/bin/env python3
+"""Weekly authentication statistics from journalctl.
+
+By default this calculates the statistics of the previous calendar week
+(Monday to Sunday) and writes login_counts_<first day of that week>.txt
+and .csv next to this script.
+
+    ./count_journal_matches.py                    # previous week
+    ./count_journal_matches.py --date 2026-12-03  # week before this day
+    ./count_journal_matches.py --fill-missing     # plus older weeks
+"""
+
+import argparse
+import csv
+import re
 import subprocess
+import sys
 import time
+from dataclasses import dataclass
+from datetime import date, timedelta
 from pathlib import Path
 
-EDUTEAMS_LOGIN = "DEBUG:user_api:user: eduteams, proxy_authz called with"
-ENGINEBLOCK_LOGIN = "DEBUG:user_login_eb:authz_eb called with"
+EDUTEAMS_LOGIN = "proxy_authz"
+ENGINEBLOCK_LOGIN = "authz_eb"
 
-start = time.monotonic()
+JOURNAL_DIR = "/var/log/journal/prd"
+JOURNAL_UNIT = "sram-sbs"
+RETENTION_DAYS = 180
 
-proc = subprocess.Popen(
-    [
-        "journalctl",
-        "--no-pager",
-        "-q",
-        "-D", "/var/log/journal/prd",
-        "-u", "sram-sbs",
-        "--since", "1 week ago",
-    ],
-    stdout=subprocess.PIPE,
-    text=True,
-    errors="replace",
-)
+OUTPUT_DIR = Path(__file__).resolve().parent
+SERVICE_ID_RE = re.compile(r"'service_id': '([^']*)'")
 
-count_eduteams = 0
-count_eb = 0
-for line in proc.stdout:
-    if EDUTEAMS_LOGIN in line:
-        count_eduteams += 1
-    if ENGINEBLOCK_LOGIN in line:
-        count_eb += 1
-proc.wait()
 
-print(f"{count_eduteams} lines contain {EDUTEAMS_LOGIN!r}")
-print(f"{count_eb} lines contain {ENGINEBLOCK_LOGIN!r}")
+@dataclass
+class WeekStats:
+    """The numbers we collect for one week of journal lines."""
 
-elapsed = time.monotonic() - start
+    total_lines: int
+    eduteams_total: int
+    engineblock_total: int
+    # Authentications per service, for example {"some-service-id": 12}
+    eduteams_per_service: dict[str, int]
+    engineblock_per_service: dict[str, int]
 
-OUTPUT_FILE = Path(__file__).resolve().parent / "login_counts.txt"
-OUTPUT_FILE.write_text(
-    f"{count_eduteams} lines contain {EDUTEAMS_LOGIN!r}\n"
-    f"{count_eb} lines contain {ENGINEBLOCK_LOGIN!r}\n"
-    f"Processing took {elapsed:.2f} seconds\n"
-)
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Weekly eduTEAMS / EngineBlock authentication statistics."
+    )
+    parser.add_argument(
+        "--date",
+        type=date.fromisoformat,
+        metavar="YYYY-MM-DD",
+        help="calculate the week before the week containing this day "
+        "(default: today)",
+    )
+    parser.add_argument(
+        "--fill-missing",
+        action="store_true",
+        help=(
+            "after the first week, keep going back week by week until the "
+            f"{RETENTION_DAYS}-day retention limit is reached, and "
+            "calculate every week that has no output files yet"
+        ),
+    )
+    return parser.parse_args()
+
+
+def previous_week_start(day: date) -> date:
+    """Monday of the calendar week before the week containing `day`."""
+    monday = day - timedelta(days=day.weekday())
+    return monday - timedelta(days=7)
+
+
+def output_paths(week_start: date) -> tuple[Path, Path]:
+    stem = f"login_counts_{week_start.isoformat()}"
+    return OUTPUT_DIR / f"{stem}.txt", OUTPUT_DIR / f"{stem}.csv"
+
+
+def add_one(counts: dict[str, int], service_id: str) -> None:
+    """Add one authentication for this service."""
+    counts[service_id] = counts.get(service_id, 0) + 1
+
+
+def collect_stats(week_start: date) -> WeekStats:
+    """Read one week of journal lines and count the authentications."""
+    week_end = week_start + timedelta(days=7)
+    proc = subprocess.Popen(
+        [
+            "journalctl",
+            "--no-pager",
+            "-q",
+            "-D",
+            JOURNAL_DIR,
+            "-u",
+            JOURNAL_UNIT,
+            "--since",
+            f"{week_start} 00:00:00",
+            "--until",
+            f"{week_end} 00:00:00",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+    )
+    # Both pipes always exist because of the PIPE arguments above. This
+    # check is only here to keep the type checker happy.
+    if proc.stdout is None or proc.stderr is None:
+        raise RuntimeError("journalctl pipes were not created")
+
+    total_lines = 0
+    eduteams_total = 0
+    engineblock_total = 0
+    eduteams_per_service: dict[str, int] = {}
+    engineblock_per_service: dict[str, int] = {}
+
+    for line in proc.stdout:
+        total_lines += 1
+        is_eduteams = EDUTEAMS_LOGIN in line
+        is_engineblock = ENGINEBLOCK_LOGIN in line
+        if not is_eduteams and not is_engineblock:
+            continue
+
+        match = SERVICE_ID_RE.search(line)
+        service_id = match.group(1) if match else None
+
+        if is_eduteams:
+            eduteams_total += 1
+            if service_id:
+                add_one(eduteams_per_service, service_id)
+        if is_engineblock:
+            engineblock_total += 1
+            if service_id:
+                add_one(engineblock_per_service, service_id)
+
+    stderr = proc.stderr.read()
+    if proc.wait() != 0:
+        sys.exit(f"journalctl failed: {stderr.strip()}")
+
+    return WeekStats(
+        total_lines,
+        eduteams_total,
+        engineblock_total,
+        eduteams_per_service,
+        engineblock_per_service,
+    )
+
+
+def process_week(week_start: date) -> bool:
+    """Calculate one week and write its txt and csv files.
+
+    Returns False (and writes nothing) if the journal has no lines for
+    that week.
+    """
+    last_day = week_start + timedelta(days=6)
+    started = time.monotonic()
+
+    stats = collect_stats(week_start)
+    if stats.total_lines == 0:
+        print(f"Week {week_start}: no log lines found")
+        return False
+
+    elapsed = time.monotonic() - started
+    eduteams = stats.eduteams_per_service
+    engineblock = stats.engineblock_per_service
+    txt_path, csv_path = output_paths(week_start)
+
+    txt_path.write_text(
+        f"Week: {week_start} to {last_day}\n"
+        f"Authentications via eduTEAMS ({EDUTEAMS_LOGIN!r}): "
+        f"{stats.eduteams_total}\n"
+        f"Authentications via EngineBlock ({ENGINEBLOCK_LOGIN!r}): "
+        f"{stats.engineblock_total}\n"
+        "Unique services with an EngineBlock authentication: "
+        f"{len(engineblock)}\n"
+        f"Services still using eduTEAMS: {len(eduteams)}\n"
+        f"Processing took {elapsed:.2f} seconds\n"
+    )
+
+    # One csv row per service that appears in either of the two dicts
+    all_service_ids = eduteams.keys() | engineblock.keys()
+    rows: list[tuple[str, int, int, int]] = []
+    for service_id in all_service_ids:
+        eb_count = engineblock.get(service_id, 0)
+        edu_count = eduteams.get(service_id, 0)
+        rows.append((service_id, eb_count, edu_count, eb_count + edu_count))
+    # Most authentications first; services with equal totals by name
+    rows.sort(key=lambda row: (-row[3], row[0]))
+
+    with csv_path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(
+            [
+                "service_id",
+                "engineblock_authentications",
+                "eduteams_authentications",
+                "total_authentications",
+            ]
+        )
+        writer.writerows(rows)
+
+    print(f"Week {week_start}: wrote {txt_path.name} and {csv_path.name}")
+    return True
+
+
+def main() -> None:
+    args = parse_args()
+    today = date.today()
+    week_start = previous_week_start(args.date or today)
+
+    if not args.fill_missing:
+        sys.exit(0 if process_week(week_start) else 1)
+
+    # Go back one week at a time, until a week lies completely before the
+    # journal retention limit. Weeks that already have both output files
+    # are skipped, and so are weeks without log lines (nothing is written
+    # for those). Neither of them ends the run.
+    oldest_day = today - timedelta(days=RETENTION_DAYS)
+    while week_start + timedelta(days=7) > oldest_day:
+        txt_path, csv_path = output_paths(week_start)
+        if txt_path.exists() and csv_path.exists():
+            print(f"Week {week_start}: already calculated, skipping")
+        else:
+            print(f"Processing week {week_start}...")
+            process_week(week_start)
+            print(f"Done processing week {week_start}")
+        week_start -= timedelta(days=7)
+
+
+if __name__ == "__main__":
+    main()
