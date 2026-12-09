@@ -164,6 +164,11 @@ def process_week(week_start: date) -> bool:
     elapsed = time.monotonic() - started
     eduteams = stats.eduteams_per_service
     engineblock = stats.engineblock_per_service
+    # A service with at least one EngineBlock authentication counts as an
+    # EngineBlock service, even if it also had eduTEAMS authentications.
+    # Only services without any EngineBlock authentication count as
+    # eduTEAMS services.
+    eduteams_only = eduteams.keys() - engineblock.keys()
     txt_path, csv_path = output_paths(week_start)
 
     txt_path.write_text(
@@ -174,7 +179,7 @@ def process_week(week_start: date) -> bool:
         f"{stats.engineblock_total}\n"
         "Unique services with an EngineBlock authentication: "
         f"{len(engineblock)}\n"
-        f"Services still using eduTEAMS: {len(eduteams)}\n"
+        f"Services still using eduTEAMS: {len(eduteams_only)}\n"
         f"Processing took {elapsed:.2f} seconds\n"
     )
 
@@ -216,7 +221,7 @@ def main() -> None:
     # journal retention limit. Weeks that already have both output files
     # are skipped, and so are weeks without log lines (nothing is written
     # for those). Neither of them ends the run.
-    oldest_day = today - timedelta(days=RETENTION_DAYS)
+    oldest_day = date(2026, 10, 19)
     while week_start + timedelta(days=7) > oldest_day:
         txt_path, csv_path = output_paths(week_start)
         if txt_path.exists() and csv_path.exists():
