@@ -1,0 +1,6 @@
+[Unit]
+Description=Count eduTEAMS and EB logins
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/migration_checker/migration-checker.py

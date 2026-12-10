@@ -1,0 +1,16 @@
+---
+- name: enable migration checker job
+  systemd:
+    name: "migration-checker.timer"
+    enabled: true
+    state: "started"
+    daemon_reload: true
+  when: not ansible_check_mode
+
+- name: restart migration checker job
+  systemd:
+    name: "migration-checker.timer"
+    enabled: true
+    state: "restarted"
+    daemon_reload: true
+  when: not ansible_check_mode
