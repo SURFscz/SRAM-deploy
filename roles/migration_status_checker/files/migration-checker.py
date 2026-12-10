@@ -4,7 +4,8 @@
 By default this calculates the statistics of the previous calendar week
 (Monday to Sunday) and writes login_counts_<first day of that week>.json
 and .csv next to this script. Afterwards it rebuilds login_counts_total.json
-and .csv, which combine all weeks that have been calculated so far.
+and .csv, which combine all weeks that have been calculated so far. The
+total csv lists every service from the services csv, by name.
 
     ./count_journal_matches.py                    # previous week
     ./count_journal_matches.py --date 2026-12-03  # week before this day
@@ -32,6 +33,8 @@ RETENTION_DAYS = 180
 OUTPUT_DIR = Path(__file__).resolve().parent
 TOTAL_JSON = OUTPUT_DIR / "login_counts_total.json"
 TOTAL_CSV = OUTPUT_DIR / "login_counts_total.csv"
+# All known services: a header row, then entity id and name per row
+SERVICES_CSV = OUTPUT_DIR / "services_202612101400.csv"
 SERVICE_ID_RE = re.compile(r"'service_id': '([^']*)'")
 
 
@@ -86,18 +89,34 @@ def add_count(counts: dict[str, int], service_id: str, amount: int) -> None:
     counts[service_id] = counts.get(service_id, 0) + amount
 
 
+def read_service_names() -> dict[str, str]:
+    """Read all known services from the services csv: {entity id: name}."""
+    if not SERVICES_CSV.exists():
+        sys.exit(f"Services file not found: {SERVICES_CSV}")
+    with SERVICES_CSV.open(newline="", encoding="utf-8") as f:
+        reader = csv.reader(f)
+        next(reader)  # skip the header row
+        return {row[0]: row[1] for row in reader if row}
+
+
 def write_service_csv(
     csv_path: Path,
+    first_column: str,
+    names: dict[str, str],
     eduteams: dict[str, int],
     engineblock: dict[str, int],
 ) -> None:
-    """Write one csv row per service, most authentications first."""
-    # A service can appear in either of the two dicts, or in both
+    """Write one csv row per service, most authentications first.
+
+    A service is shown by its name if `names` has one, otherwise by its
+    entity id. Services in `names` without authentications get a row too.
+    """
     rows: list[tuple[str, int, int, int]] = []
-    for service_id in eduteams.keys() | engineblock.keys():
+    for service_id in names.keys() | eduteams.keys() | engineblock.keys():
         eb_count = engineblock.get(service_id, 0)
         edu_count = eduteams.get(service_id, 0)
-        rows.append((service_id, eb_count, edu_count, eb_count + edu_count))
+        label = names.get(service_id, service_id)
+        rows.append((label, eb_count, edu_count, eb_count + edu_count))
     # Services with equal totals are sorted by name
     rows.sort(key=lambda row: (-row[3], row[0]))
 
@@ -105,7 +124,7 @@ def write_service_csv(
         writer = csv.writer(f)
         writer.writerow(
             [
-                "service_id",
+                first_column,
                 "engineblock_authentications",
                 "eduteams_authentications",
                 "total_authentications",
@@ -213,7 +232,8 @@ def process_week(week_start: date) -> bool:
         "processing_seconds": round(elapsed, 2),
     }
     json_path.write_text(json.dumps(summary, indent=2) + "\n")
-    write_service_csv(csv_path, eduteams, engineblock)
+    # The weekly csv keeps the entity ids, so no names are passed
+    write_service_csv(csv_path, "service_id", {}, eduteams, engineblock)
 
     print(f"Week {week_start}: wrote {json_path.name} and {csv_path.name}")
     return True
@@ -260,6 +280,8 @@ def write_totals() -> None:
         print("No weekly files found, no totals written")
         return
 
+    names = read_service_names()
+
     # Same rule as for a single week, now over all weeks together: a
     # service that used EngineBlock in any week is an EngineBlock service.
     eduteams_only = eduteams.keys() - engineblock.keys()
@@ -271,7 +293,7 @@ def write_totals() -> None:
         "eduteams_only_services": len(eduteams_only),
     }
     TOTAL_JSON.write_text(json.dumps(summary, indent=2) + "\n")
-    write_service_csv(TOTAL_CSV, eduteams, engineblock)
+    write_service_csv(TOTAL_CSV, "name", names, eduteams, engineblock)
 
     print(
         f"Totals over {len(weeks)} weeks: wrote {TOTAL_JSON.name} "
