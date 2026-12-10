@@ -35,8 +35,7 @@ TOTAL_JSON = OUTPUT_DIR / "login_counts_total.json"
 TOTAL_CSV = OUTPUT_DIR / "login_counts_total.csv"
 # All known services: a header row, then entity id and name per row
 SERVICES_CSV = OUTPUT_DIR / "services_202612101400.csv"
-SERVICE_ID_RE = re.compile(r"'service_id': '([^']*)'")
-
+SERVICE_ID_RE = re.compile(r'"service_id": "([^"]*)"')
 
 @dataclass
 class WeekStats:
