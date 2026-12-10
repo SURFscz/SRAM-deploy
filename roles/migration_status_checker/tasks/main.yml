@@ -13,6 +13,12 @@
     dest: "/opt/migration_checker/migration-checker.py"
     mode: "0755"
 
+- name: Copy services reference file
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/environments/aws_bhr/files/services_202612101400.csv"
+    dest: "/opt/migration_checker/services_202612101400.csv"
+    mode: "0444"
+
 - name: Copy service files
   template:
     src: "{{item}}.j2"
