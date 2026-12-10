@@ -2,7 +2,7 @@
 """Weekly authentication statistics from journalctl.
 
 By default this calculates the statistics of the previous calendar week
-(Monday to Sunday) and writes login_counts_<first day of that week>.txt
+(Monday to Sunday) and writes login_counts_<first day of that week>.json
 and .csv next to this script.
 
     ./count_journal_matches.py                    # previous week
@@ -12,6 +12,7 @@ and .csv next to this script.
 
 import argparse
 import csv
+import json
 import re
 import subprocess
 import sys
@@ -74,7 +75,7 @@ def previous_week_start(day: date) -> date:
 
 def output_paths(week_start: date) -> tuple[Path, Path]:
     stem = f"login_counts_{week_start.isoformat()}"
-    return OUTPUT_DIR / f"{stem}.txt", OUTPUT_DIR / f"{stem}.csv"
+    return OUTPUT_DIR / f"{stem}.json", OUTPUT_DIR / f"{stem}.csv"
 
 
 def add_one(counts: dict[str, int], service_id: str) -> None:
@@ -148,7 +149,7 @@ def collect_stats(week_start: date) -> WeekStats:
 
 
 def process_week(week_start: date) -> bool:
-    """Calculate one week and write its txt and csv files.
+    """Calculate one week and write its json and csv files.
 
     Returns False (and writes nothing) if the journal has no lines for
     that week.
@@ -169,19 +170,18 @@ def process_week(week_start: date) -> bool:
     # Only services without any EngineBlock authentication count as
     # eduTEAMS services.
     eduteams_only = eduteams.keys() - engineblock.keys()
-    txt_path, csv_path = output_paths(week_start)
+    json_path, csv_path = output_paths(week_start)
 
-    txt_path.write_text(
-        f"Week: {week_start} to {last_day}\n"
-        f"Authentications via eduTEAMS ({EDUTEAMS_LOGIN!r}): "
-        f"{stats.eduteams_total}\n"
-        f"Authentications via EngineBlock ({ENGINEBLOCK_LOGIN!r}): "
-        f"{stats.engineblock_total}\n"
-        "Unique services with an EngineBlock authentication: "
-        f"{len(engineblock)}\n"
-        f"Services still using eduTEAMS: {len(eduteams_only)}\n"
-        f"Processing took {elapsed:.2f} seconds\n"
-    )
+    summary = {
+        "week_start": week_start.isoformat(),
+        "week_end": last_day.isoformat(),
+        "eduteams_authentications": stats.eduteams_total,
+        "engineblock_authentications": stats.engineblock_total,
+        "engineblock_services": len(engineblock),
+        "eduteams_only_services": len(eduteams_only),
+        "processing_seconds": round(elapsed, 2),
+    }
+    json_path.write_text(json.dumps(summary, indent=2) + "\n")
 
     # One csv row per service that appears in either of the two dicts
     all_service_ids = eduteams.keys() | engineblock.keys()
@@ -205,7 +205,7 @@ def process_week(week_start: date) -> bool:
         )
         writer.writerows(rows)
 
-    print(f"Week {week_start}: wrote {txt_path.name} and {csv_path.name}")
+    print(f"Week {week_start}: wrote {json_path.name} and {csv_path.name}")
     return True
 
 
@@ -223,8 +223,8 @@ def main() -> None:
     # for those). Neither of them ends the run.
     oldest_day = date(2026, 10, 19)
     while week_start + timedelta(days=7) > oldest_day:
-        txt_path, csv_path = output_paths(week_start)
-        if txt_path.exists() and csv_path.exists():
+        json_path, csv_path = output_paths(week_start)
+        if json_path.exists() and csv_path.exists():
             print(f"Week {week_start}: already calculated, skipping")
         else:
             print(f"Processing week {week_start}...")
