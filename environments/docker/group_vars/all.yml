@@ -142,3 +142,5 @@ zabbix_api_user: "ansible_api"
 zabbix_api_password: "geheim_api_password"
 zabbix_server: "bhr.vm.scz-vm.net"
 zabbix_validate_certs: no
+
+migration_checker_services_file: "{{ playbook_dir }}/environments/vm/files/services_test.csv"
