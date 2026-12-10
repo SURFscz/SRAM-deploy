@@ -23,8 +23,8 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 
-EDUTEAMS_LOGIN = "proxy_authz"
-ENGINEBLOCK_LOGIN = "authz_eb"
+EDUTEAMS_LOGIN = "INFO:base:user: eduteams, Path /api/users/proxy_authz POST"
+ENGINEBLOCK_LOGIN = "INFO:base:user: ext_api, Path /api/users/authz_eb POST"
 
 JOURNAL_DIR = "/var/log/journal/prd"
 JOURNAL_UNIT = "sram-sbs"
