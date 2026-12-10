@@ -3,7 +3,8 @@
 
 By default this calculates the statistics of the previous calendar week
 (Monday to Sunday) and writes login_counts_<first day of that week>.json
-and .csv next to this script.
+and .csv next to this script. Afterwards it rebuilds login_counts_total.json
+and .csv, which combine all weeks that have been calculated so far.
 
     ./count_journal_matches.py                    # previous week
     ./count_journal_matches.py --date 2026-12-03  # week before this day
@@ -29,6 +30,8 @@ JOURNAL_UNIT = "sram-sbs"
 RETENTION_DAYS = 180
 
 OUTPUT_DIR = Path(__file__).resolve().parent
+TOTAL_JSON = OUTPUT_DIR / "login_counts_total.json"
+TOTAL_CSV = OUTPUT_DIR / "login_counts_total.csv"
 SERVICE_ID_RE = re.compile(r"'service_id': '([^']*)'")
 
 
@@ -78,9 +81,37 @@ def output_paths(week_start: date) -> tuple[Path, Path]:
     return OUTPUT_DIR / f"{stem}.json", OUTPUT_DIR / f"{stem}.csv"
 
 
-def add_one(counts: dict[str, int], service_id: str) -> None:
-    """Add one authentication for this service."""
-    counts[service_id] = counts.get(service_id, 0) + 1
+def add_count(counts: dict[str, int], service_id: str, amount: int) -> None:
+    """Add authentications to the count of this service."""
+    counts[service_id] = counts.get(service_id, 0) + amount
+
+
+def write_service_csv(
+    csv_path: Path,
+    eduteams: dict[str, int],
+    engineblock: dict[str, int],
+) -> None:
+    """Write one csv row per service, most authentications first."""
+    # A service can appear in either of the two dicts, or in both
+    rows: list[tuple[str, int, int, int]] = []
+    for service_id in eduteams.keys() | engineblock.keys():
+        eb_count = engineblock.get(service_id, 0)
+        edu_count = eduteams.get(service_id, 0)
+        rows.append((service_id, eb_count, edu_count, eb_count + edu_count))
+    # Services with equal totals are sorted by name
+    rows.sort(key=lambda row: (-row[3], row[0]))
+
+    with csv_path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(
+            [
+                "service_id",
+                "engineblock_authentications",
+                "eduteams_authentications",
+                "total_authentications",
+            ]
+        )
+        writer.writerows(rows)
 
 
 def collect_stats(week_start: date) -> WeekStats:
@@ -129,11 +160,11 @@ def collect_stats(week_start: date) -> WeekStats:
         if is_eduteams:
             eduteams_total += 1
             if service_id:
-                add_one(eduteams_per_service, service_id)
+                add_count(eduteams_per_service, service_id, 1)
         if is_engineblock:
             engineblock_total += 1
             if service_id:
-                add_one(engineblock_per_service, service_id)
+                add_count(engineblock_per_service, service_id, 1)
 
     stderr = proc.stderr.read()
     if proc.wait() != 0:
@@ -182,31 +213,70 @@ def process_week(week_start: date) -> bool:
         "processing_seconds": round(elapsed, 2),
     }
     json_path.write_text(json.dumps(summary, indent=2) + "\n")
-
-    # One csv row per service that appears in either of the two dicts
-    all_service_ids = eduteams.keys() | engineblock.keys()
-    rows: list[tuple[str, int, int, int]] = []
-    for service_id in all_service_ids:
-        eb_count = engineblock.get(service_id, 0)
-        edu_count = eduteams.get(service_id, 0)
-        rows.append((service_id, eb_count, edu_count, eb_count + edu_count))
-    # Most authentications first; services with equal totals by name
-    rows.sort(key=lambda row: (-row[3], row[0]))
-
-    with csv_path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
-        writer.writerow(
-            [
-                "service_id",
-                "engineblock_authentications",
-                "eduteams_authentications",
-                "total_authentications",
-            ]
-        )
-        writer.writerows(rows)
+    write_service_csv(csv_path, eduteams, engineblock)
 
     print(f"Week {week_start}: wrote {json_path.name} and {csv_path.name}")
     return True
+
+
+def write_totals() -> None:
+    """Combine all calculated weeks into login_counts_total.json and .csv.
+
+    This is rebuilt from the weekly files on every run, so it is simply
+    overwritten and never counts a week twice.
+    """
+    weeks: list[str] = []
+    eduteams_total = 0
+    engineblock_total = 0
+    eduteams: dict[str, int] = {}
+    engineblock: dict[str, int] = {}
+
+    # The pattern leaves out login_counts_total.json itself
+    for json_path in sorted(OUTPUT_DIR.glob("login_counts_????-??-??.json")):
+        csv_path = json_path.with_suffix(".csv")
+        if not csv_path.exists():
+            continue  # this week was not written completely
+
+        week = json.loads(json_path.read_text())
+        weeks.append(str(week["week_start"]))
+        eduteams_total += int(week["eduteams_authentications"])
+        engineblock_total += int(week["engineblock_authentications"])
+
+        # The totals above also count lines without a service id, so the
+        # per-service numbers have to come from the csv.
+        with csv_path.open(newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                service_id = row["service_id"]
+                edu_count = int(row["eduteams_authentications"])
+                eb_count = int(row["engineblock_authentications"])
+                # Only add services that really have authentications of
+                # this kind, a 0 would make the service show up in the dict
+                if edu_count > 0:
+                    add_count(eduteams, service_id, edu_count)
+                if eb_count > 0:
+                    add_count(engineblock, service_id, eb_count)
+
+    if not weeks:
+        print("No weekly files found, no totals written")
+        return
+
+    # Same rule as for a single week, now over all weeks together: a
+    # service that used EngineBlock in any week is an EngineBlock service.
+    eduteams_only = eduteams.keys() - engineblock.keys()
+    summary = {
+        "weeks_included": weeks,
+        "eduteams_authentications": eduteams_total,
+        "engineblock_authentications": engineblock_total,
+        "engineblock_services": len(engineblock),
+        "eduteams_only_services": len(eduteams_only),
+    }
+    TOTAL_JSON.write_text(json.dumps(summary, indent=2) + "\n")
+    write_service_csv(TOTAL_CSV, eduteams, engineblock)
+
+    print(
+        f"Totals over {len(weeks)} weeks: wrote {TOTAL_JSON.name} "
+        f"and {TOTAL_CSV.name}"
+    )
 
 
 def main() -> None:
@@ -215,7 +285,9 @@ def main() -> None:
     week_start = previous_week_start(args.date or today)
 
     if not args.fill_missing:
-        sys.exit(0 if process_week(week_start) else 1)
+        found_logs = process_week(week_start)
+        write_totals()
+        sys.exit(0 if found_logs else 1)
 
     # Go back one week at a time, until a week lies completely before the
     # journal retention limit. Weeks that already have both output files
@@ -231,6 +303,8 @@ def main() -> None:
             process_week(week_start)
             print(f"Done processing week {week_start}")
         week_start -= timedelta(days=7)
+
+    write_totals()
 
 
 if __name__ == "__main__":
