@@ -57,6 +57,7 @@ ci_test
 [zabbix:children]
 
 [bhr2:children]
+ci_test
 
 [test:children]
 ci_test
