@@ -20,6 +20,8 @@
     php -r '$v=phpversion(); echo substr($v, 0, strrpos($v, "."));'
   register: "php_output"
   changed_when: false
+  check_mode: false
+  failed_when: "php_output.rc != 0 and not ansible_check_mode"
 
 - set_fact:
     php_version={{ php_output.stdout }}
