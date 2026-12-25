@@ -1,0 +1,31 @@
+---
+- name: Create migration checker directory
+  ansible.builtin.file:
+    path: /opt/migration_checker
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Copy migration checker script
+  ansible.builtin.copy:
+    src: migration-checker.py
+    dest: "/opt/migration_checker/migration-checker.py"
+    mode: "0755"
+
+- name: Copy services reference file
+  ansible.builtin.copy:
+    src: "{{ migration_checker_services_file }}"
+    dest: "/opt/migration_checker/services_202612101400.csv"
+    mode: "0444"
+
+- name: Copy service files
+  template:
+    src: "{{item}}.j2"
+    dest: "/etc/systemd/system/{{item}}"
+  with_items:
+    - "migration-checker.service"
+    - "migration-checker.timer"
+  notify:
+    - "enable migration checker job"
+    - "restart migration checker job"

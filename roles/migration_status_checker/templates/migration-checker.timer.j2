@@ -1,0 +1,9 @@
+[Unit]
+Description=Run migration checker every weekly
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+
+[Install]
+WantedBy=multi-user.target

@@ -83,6 +83,7 @@
   roles:
     - { role: "backup_collector",  tags: ["bhr2","backup-collector"]  }
     - { role: "logging_collector", tags: ["bhr2","logging-collector"] }
+    - { role: "migration_status_checker", tags: ["bhr2", "migration-status-checker"] }
 
 - name: "zabbix"
   hosts: "zabbix"
