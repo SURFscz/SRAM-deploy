@@ -10,7 +10,7 @@
 session_start();
 
 # supported environments; should correspond to configured SPs
-$ENVS = array("test", "acc","prd", "ebtest2", "ebtest");
+$ENVS = array("test", "acc", "prd", "ebtest", "ebacc", "ebprd", "ebtest2");
 $FORMATS = array("table", "json", "raw");
 
 $SUPPORTED = array(

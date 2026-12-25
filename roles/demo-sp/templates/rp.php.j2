@@ -4,7 +4,7 @@ require '{{ demosp_dir}}/vendor/autoload.php';
 use Jumbojett\OpenIDConnectClient;
 
 # supported environments; should correspond to configured SPs
-$ENVS = array("test","ebacc","ebprd","ebtest2","ebtest");
+$ENVS = array("test", "acc", "prd", "ebtest", "ebacc", "ebprd", "ebtest2");
 
 # sanitize user input
 $env = $_SERVER['PATH_INFO'];

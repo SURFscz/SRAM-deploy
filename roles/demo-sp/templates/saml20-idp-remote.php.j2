@@ -382,3 +382,10 @@ $metadata['https://engine.surfconext.nl/authentication/idp/metadata'] = [
         ],
     ],
 ];
+
+# Map urn:oid / urn:mace attribute names to the names auth.php knows, as for eduTEAMS
+foreach (['test.', 'acc.', ''] as $env) {
+    $metadata["https://engine.{$env}surfconext.nl/authentication/idp/metadata"]['authproc'] = [
+        50 => ['class' => 'core:AttributeMap', 'oid2name', 'urn2name'],
+    ];
+}
